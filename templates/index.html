@@ -1,0 +1,99 @@
+<head>
+    <meta charset="UTF-8">
+    <title>YouTube Downloader</title>
+    <style>...</style>
+</head><head>
+    <meta charset="UTF-8">
+    <title>YouTube Downloader</title>
+    <!-- Pico.cssを読み込む -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@1/css/pico.min.css">
+    <style>
+        /* Pico.cssに合わせるため、少しスタイルを調整 */
+        body { text-align: center; }
+        main.container { max-width: 768px; margin: 2rem auto; }
+        form { display: grid; grid-gap: 1rem; }
+    </style>
+</head>
+<body>
+    <main class="container">
+        <h1>YouTube Downloader</h1>
+        <form action="/download" method="post">
+            <input type="text" name="url" placeholder="ここにYouTubeのURLを貼り付けてください" required>
+            <button type="submit">ダウンロード</button> <!-- ボタンに変更 -->
+        </form>
+    </main>
+</body>
+...
+    </main>
+
+    <!-- ここからJavaScriptを追加 -->
+    <script>
+        // フォームの要素を取得
+        const form = document.querySelector('form');
+        // 送信ボタンの要素を取得
+        const button = document.querySelector('button');
+        
+        // フォームが送信されたときの処理
+        form.addEventListener('submit', () => {
+            // ボタンの文字を変更
+            button.textContent = 'ダウンロード処理中...';
+            // ボタンを無効化して、二度押しを防ぐ
+            button.setAttribute('aria-busy', 'true');
+            button.disabled = true;
+        });
+    </script>
+</body>
+</html>from flask import Flask, render_template, request, send_from_directory, flash, redirect, url_for
+import yt_dlp
+import os
+import shutil
+
+app = Flask(__name__)
+# flashメッセージ（一時的なメッセージ）を使うために秘密鍵を設定
+app.secret_key = 'super_secret_key' # 本番環境ではもっと複雑なものにする
+
+DOWNLOAD_FOLDER = "temp_downloads"
+
+@app.route('/')
+def index():
+    return render_template('index.html')
+
+@app.route('/download', methods=['POST'])
+def download():
+    youtube_url = request.form['url']
+    
+    if not youtube_url:
+        flash("URLが入力されていません。", "error")
+        return redirect(url_for('index')) # トップページに戻る
+
+    # ... (ダウンロードフォルダのクリーンアップは同じ) ...
+    if os.path.exists(DOWNLOAD_FOLDER): shutil.rmtree(DOWNLOAD_FOLDER)
+    os.makedirs(DOWNLOAD_FOLDER)
+
+    ydl_opts = {
+        'format': 'bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best',
+        'outtmpl': os.path.join(DOWNLOAD_FOLDER, '%(title)s.%(ext)s'),
+        'postprocessors': [{'key': 'FFmpegVideoConvertor', 'preferedformat': 'mp4'}],
+        'noplaylist': True, # プレイリストをダウンロードしないようにする
+    }
+
+    try:
+        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+            info = ydl.extract_info(youtube_url, download=True)
+            base, _ = os.path.splitext(ydl.prepare_filename(info))
+            final_filename = os.path.basename(base + ".mp4")
+        
+        # 成功したらダウンロードリンクを返す（今回はファイル送信）
+        return send_from_directory(DOWNLOAD_FOLDER, final_filename, as_attachment=True)
+    
+    except yt_dlp.utils.DownloadError as e:
+        # yt-dlp固有のエラーをキャッチして、親切なメッセージを出す
+        flash(f"ダウンロードエラー: 動画が存在しないか、非公開の可能性があります。", "error")
+        return redirect(url_for('index'))
+    except Exception as e:
+        flash(f"予期せぬエラーが発生しました。", "error")
+        return redirect(url_for('index'))
+
+# ... (if __name__ == '__main__': の部分は同じ) ...
+if __name__ == '__main__':
+    app.run(host='0.0.0.0', port=5001, debug=True)
